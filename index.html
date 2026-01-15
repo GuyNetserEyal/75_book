@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ראיון משפחתי — עריכה ושמירה ל‑Drive</title>
+  <style>
+    :root { --bg:#faf7f2; --card:#fff; --ink:#222; --accent:#0e7b8b; --muted:#666; --border:#e8e2da; }
+    html,body { background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,Heebo,Rubik,Arial,sans-serif; margin:0; }
+    header { position:sticky; top:0; z-index:10; background:var(--card); border-bottom:1px solid var(--border); }
+    .wrap { max-width:1100px; margin:0 auto; padding:12px; }
+    h1 { font-size:1.5rem; margin:8px 0; }
+    .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    button,.btn { border:1px solid var(--border); background:var(--card); padding:8px 12px; border-radius:10px; cursor:pointer; font-size:.95rem; }
+    button.primary { background:var(--accent); color:white; border-color:transparent; }
+    input[type=text] { border:1px solid var(--border); border-radius:10px; padding:7px 10px; min-width:260px; }
+    .progress { height:8px; background:#eee; border-radius:999px; overflow:hidden; margin-top:8px; }
+    .progress>div { height:100%; width:0%; transition:width .2s; background:var(--accent); }
+    .grid { display:grid; grid-template-columns:290px 1fr; gap:12px; }
+    @media(max-width:900px){ .grid{ grid-template-columns:1fr; } }
+    .chapters { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:8px; max-height:calc(100vh - 170px); overflow:auto; }
+    .chapters h2 { font-size:1.1rem; margin:6px 10px; }
+    .chapters ol { list-style:none; padding:0; margin:0; }
+    .chapters li { margin:4px 0; padding:8px 10px; border-radius:10px; cursor:pointer; border:1px solid transparent; }
+    .chapters li.active { background:#e8fafc; border-color:#c6eef4; }
+    .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; }
+    .q { padding:10px 0; border-bottom:1px dashed var(--border); }
+    .q:last-child { border-bottom:none; }
+    .q label { display:block; font-weight:600; margin-bottom:6px; }
+    textarea { width:100%; min-height:90px; padding:10px; border-radius:10px; border:1px solid var(--border); resize:vertical; background:#fffdfb; font-size:1rem; }
+    .attachments { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:6px; }
+    audio { width:100%; margin-top:6px; }
+    .tip { color:var(--muted); font-size:.9rem; }
+    .nav { display:flex; justify-content:space-between; gap:8px; margin-top:12px; }
+    .pill { display:inline-block; padding:2px 8px; border-radius:999px; background:#e8fafc; color:#0e7b8b; font-size:.8rem; }
+    .editbar { margin-top:10px; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px; }
+    .editbar h3 { margin:0 0 6px 0; font-size:1rem; }
+    .qrow { display:flex; gap:8px; align-items:center; margin:6px 0; }
+    .qrow input[type=text] { flex:1; min-width: 100px; }
+    .qrow button { padding:6px 10px; }
+    .hidden { display:none; }
+    .dot { width:10px; height:10px; border-radius:50%; background:#bbb; display:inline-block; }
+    .dot.on { background:#e53935; box-shadow:0 0 0 3px rgba(229,57,53,.15); }
+  </style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>ראיון משפחתי — עריכת שאלות + שמירה ל‑Drive</h1>
+    <div class="toolbar">
+      <button class="primary" id="btnSave">שמירה (דפדפן)</button>
+      <label><input type="checkbox" id="uploadAssets"> העלה קבצים ל-Drive (ולא רק בתוך JSON)</label>
+      <button id="btnExport">ייצוא JSON</button>
+      <label class="btn">ייבוא JSON<input type="file" id="importFile" accept="application/json" style="display:none"></label>
+      <button id="btnPrint">הדפסה / PDF</button>
+      <button id="toggleEdit">מצב עריכת שאלות</button>
+      <span class="pill" id="savedStatus">טרם נשמר</span>
+    </div>
+    <div class="editbar" id="driveBar">
+      <div class="qrow" style="margin:0">
+        <label style="min-width:110px">Folder ID (רשות):</label>
+        <input type="text" id="driveFolder" placeholder="אם ריק — ייווצר/ייעשה שימוש בתיקייה 'Family Interview Responses'">
+        <label style="min-width:110px">שיתוף לינק:</label>
+        <input type="checkbox" id="shareLink"> הפוך קבצים ל'Anyone with the link – View'
+        <button id="btnSyncDrive">שמור ל‑Drive</button>
+        <span class="tip" id="driveStatus"></span>
+      </div>
+    </div>
+
+    <div class="editbar hidden" id="editBar">
+      <h3>עריכת פרק נוכחי</h3>
+      <div class="qrow">
+        <label style="min-width:120px">כותרת הפרק:</label>
+        <input type="text" id="editChapterTitle">
+        <button id="btnAddQuestion">הוסף שאלה</button>
+        <button id="btnSaveChapter">שמור פרק</button>
+      </div>
+      <div id="editQuestions"></div>
+    </div>
+
+    <div class="progress"><div id="progressBar"></div></div>
+  </div>
+</header>
+
+<main class="wrap grid">
+  <aside class="chapters">
+    <h2>פרקים</h2>
+    <ol id="chaptersList"></ol>
+    <div class="tip">שומר לוקאלית, ויכול לשמור גם ל‑Drive (לכפתור מטה). את הדף הזה פתחו דרך קישור ה‑Web App של Google.</div>
+  </aside>
+  <section class="panel">
+    <div id="chapterTitle" style="font-size:1.2rem; font-weight:700; margin-bottom:6px;"></div>
+    <div id="questions"></div>
+    <div class="nav">
+      <button id="prevBtn">‹ פרק קודם</button>
+      <div><span id="chapterCount" class="tip"></span></div>
+      <button id="nextBtn">פרק הבא ›</button>
+    </div>
+  </section>
+</main>
+
+<script>
+  const DEFAULT_SCHEMA = [
+    {"title":"1) שורשים ומשפחה מוקדמת","questions":[
+      "מאיפה המשפחה שלנו מגיעה, ומה אתם הכי אוהבים בסיפור הזה?",
+      "אילו סיפורים על סבא/סבתא מלווים אתכם עד היום?",
+      "איזה שם משפחה/כינוי או מנהג קטן מסמל “בית” בילדותכם?",
+      "מי היה/הייתה מבוגר משמעותי עבורכם ולמה?",
+      "מאכל ילדות שמעלה חיוך — מה הסיפור שמאחוריו?",
+      "איזה ריח/צליל מחזיר אתכם מיד לשכונה או לבית?",
+      "תמונה משפחתית אחת שהייתם תולים בסלון — איזו ולמה?",
+      "מה למדתם מהוריכם שהייתם שמחים להעביר הלאה?",
+      "מכתב קצר להוריכם כפי שאתם זוכרים אותם — מה הייתם כותבים?",
+      "מסורת משפחתית מוקדמת שאתם גאים בה.",
+      "איבר “גנאלוגי” קטן — חפץ או סיפור שתרצו שישמר לנצח.",
+      "מהו שורש הכוח המשפחתי בעיניכם?"
+    ]},
+    {"title":"2) ילדות: בית, שכונה ובית-ספר","questions":[
+      "איך נראתה שגרת בוקר נעימה בביתכם כילדים?",
+      "משחק ילדות אהוב — מה עשה אותו מיוחד?",
+      "חבר/ה ראשון/ה שהשפיע/ה עליכם לטובה — במה?",
+      "מורה שראה אתכם — מה הוא/היא זיהו בכם?",
+      "רגע “קטן-גדול” של גאווה מילדות.",
+      "טיול/טבע בילדות שאתם אוהבים להיזכר בו.",
+      "איזה תפקיד היה לכם במשפחה או בין האחים, ומה אהבתם בו?",
+      "ספר/תוכנית/שיר של ילדות שנשאר אתכם עד היום.",
+      "איך חגגתם חגים בבית — מה הכי אהבתם?",
+      "מה נתן לכם תחושת ביטחון בבית?",
+      "שיעור ילדות חיובי שמלווה אתכם.",
+      "אם הייתם מצלמים “סצנת ילדות” שמחה — מה היה נכנס לפריים?"
+    ]},
+    {"title":"3) נעורים ושירות/לימודים","questions":[
+      "מה נתן לכם תחושת חופש בנעורים?",
+      "פעילות/מסגרת (תיכון, תנועה, חוג) שעיצבה אתכם — איך?",
+      "חברויות שנוצרו אז ומלוות עד היום — מה הדבק?",
+      "רגע שבו גיליתם יכולת חדשה בעצמכם.",
+      "שיר/אלבום/סרט של גיל ההתבגרות שעדיין מרגש.",
+      "סיפור שירות/לימודים שמסמל חברות טובה.",
+      "מה עזר לכם להתמיד בתקופה מאתגרת?",
+      "אדם אחד שהאמין בכם — במה האמונה הזו חיזקה אתכם?",
+      "הרגל טוב שאימצתם אז ונשאר.",
+      "מכתב קצר ל”אני המתבגר/ת”: עידוד או טיפ אחד.",
+      "בחירה טובה שעשיתם בנעורים שממש השתלמה.",
+      "במה הייתם שמחים לעודד בני נוער היום?"
+    ]},
+    {"title":"4) אהבה וזוגיות","questions":[
+      "איך התחילה ההיכרות ומה גרם לכם להגיד “יש כאן משהו”?",
+      "תכונה אהובה במיוחד זה/זו בזו/זה.",
+      "“ריטואל זוגי” קטן שעושה לכם טוב.",
+      "יציאה/טיול זוגי בלתי נשכח — מה היה שם?",
+      "החלטה משותפת שאתם גאים בה.",
+      "מה עוזר לכם לשמור על חום ואדיבות ביום-יום?",
+      "מחווה קטנה של אהבה שהייתם נותנים מודל לאחרים.",
+      "איך אתם חוגגים רגעים יומיומיים, לא רק אירועים?",
+      "מה למדתם על תקשורת טובה בזוגיות?",
+      "שיר/מאכל/מקום שהוא “שלכם”.",
+      "תמיכה הדדית ברגע מאתגר — מה עבד טוב?",
+      "ברכה הדדית לעשורים הבאים יחד."
+    ]},
+    {"title":"5) בית והורות","questions":[
+      "מה הופך בית לבית עבורכם?",
+      "איך בניתם שגרות משפחתיות מחבקות?",
+      "רגע הורי שזכור כשיא של שמחה.",
+      "עיקרון חינוכי שעבד לכם — דוגמה מחיי היומיום.",
+      "איך טיפחתם סקרנות/עצמאות אצל הילדים?",
+      "ארוחה משפחתית טיפוסית שאהבתם — מה היה בה?",
+      "איך חילקתם תפקידים בבית באופן מיטיב?",
+      "חג/טקס משפחתי שקיבל “טוויסט” מיוחד משלכם.",
+      "משפט מעודד שהילדים שמעו מכם הרבה.",
+      "זמן איכות קצר אבל משמעותי — איך נראה?",
+      "זיכרון מצחיק מהורות צעירה.",
+      "מה תרצו שהילדים יזכרו מהבית שיצרתם?"
+    ]},
+    {"title":"6) קריירה ועשייה","questions":[
+      "במה מצאתם משמעות בעבודה לאורך השנים?",
+      "רגע מקצועי של גאווה — מה הסיפור?",
+      "דרך שבה השפעתם לטובה על אנשים/צוות/קהילה.",
+      "מנטור/ית שנתן/ה לכם דחיפה חיובית — במה?",
+      "החלטה מקצועית ששמחתם עליה במיוחד.",
+      "מיומנות שחידדתם עם הזמן והפכה ל”סופר-פאוור”.",
+      "איזון עבודה-חיים: מה עבד לכם?",
+      "פרויקט שהיה בו לימוד יוצא דופן.",
+      "תודה קולגיאלית שהייתם רוצים לומר במבט לאחור.",
+      "כיצד שמרתם על סקרנות והתחדשות מקצועית?",
+      "טיפ צעדים ראשונים למי שמתחיל היום בתחום שלכם.",
+      "איך הייתם רוצים שיזכרו את העשייה שלכם?"
+    ]},
+    {"title":"7) קהילה, ידידות והשפעה","questions":[
+      "מהי קהילה עבורכם, ואיפה הרגשתם שייכות עמוקה?",
+      "ידידות ארוכת שנים — מהו סוד העמידות שלה?",
+      "רגע של נתינה שהתמלאתם ממנו אנרגיה.",
+      "פעולה קהילתית/התנדבותית שתרצו לעודד אחרים לאמץ.",
+      "איך שמרתם קשרים בין-דוריים במשפחה המורחבת?",
+      "מנהג שכונתי/קהילתי שמחמם לכם את הלב.",
+      "“טיפ חברות” אחד שאתם מאמינים בו.",
+      "תודה לשכן/חבר שהקל על היום-יום.",
+      "חגיגה קהילתית זעירה שמדייקת אתכם.",
+      "איך אתם מקדמים פיוס/אדיבות סביבכם?",
+      "סיפור קטן של הדדיות — קבלת עזרה ומשוב.",
+      "מה הייתם רוצים להשאיר לקהילה כסימון דרך?"
+    ]},
+    {"title":"8) תרבות, תחביבים ומסורות","questions":[
+      "אילו תחביבים ממלאים אתכם שמחה כיום?",
+      "ספר/סרט/מופע ששינה לכם זווית ראייה.",
+      "מוזיקה שהולכת איתכם שנים — מתי אתם שומעים אותה?",
+      "מתכון/מאכל משפחתי שיש בו סיפור.",
+      "מקום תרבותי אהוב בעיר/טבע.",
+      "איך אתם מכניסים יצירתיות לשגרה?",
+      "פריט אספנות/יצירה שתרצו להעביר הלאה.",
+      "מסורת קטנה משלכם שנעים להמשיך.",
+      "תמונה/אלבום שמספרים תרבות של תקופה.",
+      "תחביב חדש שאימצתם בעשורים האחרונים.",
+      "זמן “ללא מסכים” אהוב ומה עושים בו.",
+      "במה תרבות מסייעת לכם להרגיש בבית?"
+    ]},
+    {"title":"9) בריאות, איזון ותובנות חיים","questions":[
+      "מה עוזר לכם לשמור על חיוניות ביומיום?",
+      "הרגל בריאותי קטן שעושה הבדל גדול.",
+      "איך אתם מטפחים שלווה נפשית?",
+      "מי/מה נותן לכם כוח ברגעים מאתגרים?",
+      "מה למדתם על הקשבה לגוף לאורך השנים?",
+      "טקסי בוקר/ערב שמסייעים לרווחה.",
+      "הליכה, נשימה, תנועה — מה עובד לכם?",
+      "תודה לגוף על משהו שהוא מאפשר לכם.",
+      "אמירה/פסוק/משפט שמאזן אתכם.",
+      "חכמת חיים קצרה שהייתם מעניקים לנכדים.",
+      "איך חוגגים הישגים קטנים של בריאות?",
+      "מה מחזק את תחושת התקווה אצלכם?"
+    ]},
+    {"title":"10) כשההיסטוריה פגשה אותנו","questions":[
+      "אירוע לאומי/עולמי שחוויתם מקרוב — במה נגע בכם לטובה?",
+      "רגע של סולידריות/ערבות הדדית שחקוק בזיכרון.",
+      "טכנולוגיה חדשה ששיפרה לכם את החיים.",
+      "דמות ציבורית שהעניקה השראה — באיזה אופן?",
+      "שינוי חברתי ששימח אתכם במיוחד.",
+      "זיכרון של חג/טקס ציבורי שנתן תחושת אחדות.",
+      "איך שמרתם על תקווה בתקופות לא פשוטות?",
+      "למידה משותפת במשפחה סביב אירועי הזמן.",
+      "מה הייתם רוצים שהדורות הבאים יבינו על התקופה שלכם?",
+      "חפץ/צילום שמספר סיפור היסטורי אישי.",
+      "רגע של נדיבות שקיבלתם מזרים.",
+      "שיר/תפילה/סמל שמלכד אתכם כעם/קהילה."
+    ]},
+    {"title":"11) סבאות/סבתאות","questions":[
+      "מה הדבר הכי משמח בלהיות סבא/סבתא?",
+      "רגע קטן עם נכד/ה שממיס לב.",
+      "משחק/סיפור “סבא-סבתא” מנצח.",
+      "איך אתם יוצרים זמן איכות עם כל נכד/ה?",
+      "במה הדורות לומדים זה מזה?",
+      "מסורת סבא-סבתא שאתם מטפחים.",
+      "מאכל/מתכון לסופ”ש עם הנכדים.",
+      "עצה רכה להורים הצעירים במשפחה.",
+      "מתנה לא-חומרית שנעים להעניק לנכדים.",
+      "צילום משותף שתרצו למסגר — מי ומה בפנים?",
+      "שיר ערש/אמירה משפחתית שעוברת לדור הבא.",
+      "משאלה לשנים הבאות יחד עם הנכדים."
+    ]},
+    {"title":"12) מבט קדימה — העתיד האישי","questions":[
+      "מה הייתם רוצים להוסיף לשגרה בשנים הקרובות?",
+      "חלום/פרויקט קטן שתרצו להתחיל בקרוב.",
+      "מקום שהייתם שמחים לבקר בו ומדוע.",
+      "מיומנות חדשה שהייתם רוצים לטעום ממנה.",
+      "איך תרצו לחגוג רגעי יומיום בעתיד?",
+      "מה ישמח אתכם לראות במשפחה בעוד 5–10 שנים?",
+      "זמן איכות זוגי/אישי — איך תרצו שיראה קדימה?",
+      "מה תרצו ללמד/להעביר לנכדים בשנה הקרובה?",
+      "פעילות שמחזקת בריאות ותרצו להעמיק בה.",
+      "איך תרצו לתעד את החיים מכאן והלאה (טקסט/קול/וידאו)?",
+      "“פינת תודה” עתידית — על מה תרצו לומר תודה.",
+      "בעצימת עיניים: תמונת עתיד שממלאת אתכם שמחה — מה רואים?"
+    ]},
+    {"title":"13) צוואת ערכים ומכתב לדורות הבאים","questions":[
+      "אילו ערכים הייתם רוצים שיעברו במשפחה לדורות?",
+      "שלושה משפטי חכמה קצרים לנכדים.",
+      "סיפור חיים שממחיש את הערך הכי חשוב לכם.",
+      "“כך מתמודדים עם קושי” — נוסחה רכה משלכם.",
+      "איך לטפח אהבה וכבוד בבית אחד.",
+      "מהו יופי בעיניכם, ואיך מזהים אותו ביום-יום?",
+      "על חברות טובה — טיפ אחד מעשי.",
+      "על נתינה — איפה כדאי להתחיל.",
+      "על סקרנות — איך לשמור אותה חיה.",
+      "על אמונה/תקווה — מה מחזיק את הלב.",
+      "מכתב קצר לנכדים בבגרותם.",
+      "ברכה לדורות הבאים: “שתגדלו להיות…”"
+    ]},
+    {"title":"14) המשכיות משפחתית — מסורות, חפצים, סיפורים","questions":[
+      "אילו מסורות משפחתיות חשוב לכם שנמשיך בדיוק כך?",
+      "איזה מנהג תרצו לחדש/להחיות?",
+      "אילו מתכונים הייתם שמחים להעביר עם סיפורי המקור?",
+      "חפץ משפחתי שתרצו להוריש — למה דווקא הוא?",
+      "מי “יאמץ” את יצירת האלבומים/התיעוד המשפחתי?",
+      "אילו סיפורים משפחתיים כדאי להקליט בקולכם בקרוב?",
+      "אילו ימי הולדת/אירועים נשמח למסמר בלוח לשנים קדימה?",
+      "“ספר משפחה” — מה יופיע בעמוד הראשון?",
+      "אילו טיולים משפחתיים יהפכו למסורת שנתית?",
+      "איך נוודא שכל הדורות מרגישים כלולים וקרובים?",
+      "מהו טקס פרידה/זיכרון מיטיב שתרצו לעגן?",
+      "רעיון לעשייה משפחתית משותפת לשנה הקרובה (פרויקט שמח)."
+    ]}
+  ];
+
+  let state = { schema: null, answers: {}, chapter: 0, driveFolder: '', shareLink: false };
+  const $ = s => document.querySelector(s);
+  const $$ = s => Array.from(document.querySelectorAll(s));
+
+  const chaptersListEl = $('#chaptersList');
+  const questionsEl = $('#questions');
+  const chapterTitleEl = $('#chapterTitle');
+  const progressBar = $('#progressBar');
+  const savedStatus = $('#savedStatus');
+
+  let mediaStream = null;
+
+  function init() {
+    loadFromLocal();
+    if (!state.schema) state.schema = DEFAULT_SCHEMA;
+    $('#driveFolder').value = state.driveFolder || '';
+    $('#shareLink').checked = !!state.shareLink;
+    buildChaptersList();
+    render();
+    bindUI();
+    setInterval(()=>saveToLocal(false), 5000);
+  }
+
+  function buildChaptersList() {
+    chaptersListEl.innerHTML = '';
+    state.schema.forEach((ch, i) => {
+      const li = document.createElement('li');
+      li.textContent = ch.title;
+      li.onclick = () => { state.chapter = i; render(); saveToLocal(); };
+      chaptersListEl.appendChild(li);
+    });
+  }
+
+  function bindUI() {
+    $('#prevBtn').onclick = () => { if (state.chapter>0) { state.chapter--; render(); saveToLocal(); } };
+    $('#nextBtn').onclick = () => { if (state.chapter<state.schema.length-1) { state.chapter++; render(); saveToLocal(); } };
+    $('#btnSave').onclick = ()=>saveToLocal(true);
+    $('#btnExport').onclick = exportJSON;
+    $('#btnPrint').onclick = ()=>window.print();
+    $('#importFile').addEventListener('change', async e=>{
+      const f = e.target.files[0]; if(!f) return;
+      try { const txt = await f.text(); const obj = JSON.parse(txt);
+        if (!obj.answers || !obj.schema) throw new Error('קובץ לא צפוי');
+        state = obj; render(); buildChaptersList(); saveToLocal(true);
+      } catch(err) { alert('ייבוא נכשל: '+err.message); }
+    });
+    $('#toggleEdit').onclick = () => { $('#editBar').classList.toggle('hidden'); renderEditBar(); };
+    $('#btnAddQuestion').onclick = () => addQuestionRow('');
+    $('#btnSaveChapter').onclick = saveChapterEdits;
+    $('#btnSyncDrive').onclick = saveToDrive;
+    $('#driveFolder').oninput = e => { state.driveFolder = e.target.value.trim(); saveToLocal(); };
+    $('#shareLink').onchange = e => { state.shareLink = !!e.target.checked; saveToLocal(); };
+  }
+
+  function render() {
+    $$('#chaptersList li').forEach((li, idx) => li.classList.toggle('active', idx===state.chapter));
+    const ch = state.schema[state.chapter];
+    chapterTitleEl.textContent = ch.title;
+    $('#chapterCount').textContent = `פרק ${state.chapter+1} מתוך ${state.schema.length}`;
+    questionsEl.innerHTML='';
+    ch.questions.forEach((qText, qi)=>{
+      const qa = getOrCreateQA(state.chapter, qi);
+      const wrap = document.createElement('div'); wrap.className='q';
+      const lab = document.createElement('label'); lab.textContent=(qi+1)+'. '+qText; wrap.appendChild(lab);
+
+      const ta = document.createElement('textarea');
+      ta.placeholder='כתיבה חופשית…'; ta.value = qa.text||'';
+      ta.oninput = e => { qa.text=e.target.value; scheduleSave(); updateProgress(); };
+      wrap.appendChild(ta);
+
+      const attachments = document.createElement('div'); attachments.className='attachments';
+      const recWrap = document.createElement('div'); recWrap.style.display='flex'; recWrap.style.gap='8px'; recWrap.style.alignItems='center';
+      const dot = document.createElement('span'); dot.className='dot';
+      const recBtn = document.createElement('button'); recBtn.textContent='הקלט/י תשובה קולית';
+      const stopBtn = document.createElement('button'); stopBtn.textContent='עצור/י הקלטה'; stopBtn.disabled=true;
+      const status = document.createElement('span'); status.className='tip'; status.textContent='—';
+      recWrap.appendChild(dot); recWrap.appendChild(recBtn); recWrap.appendChild(stopBtn); recWrap.appendChild(status);
+      attachments.appendChild(recWrap);
+
+      let mediaRecorder=null, chunks=[], tick=null, t0=0;
+      recBtn.onclick = async () => {
+        try {
+          if (!mediaStream) mediaStream = await navigator.mediaDevices.getUserMedia({ audio:true });
+          mediaRecorder = new MediaRecorder(mediaStream);
+          chunks=[];
+          mediaRecorder.ondataavailable = e=>{ if(e.data && e.data.size) chunks.push(e.data); };
+          mediaRecorder.onstart = ()=>{ dot.classList.add('on'); t0=Date.now(); tick=setInterval(()=>{ const s=Math.floor((Date.now()-t0)/1000); status.textContent='מקליט… '+s+' שניות'; }, 500); };
+          mediaRecorder.onstop = async ()=>{ clearInterval(tick); dot.classList.remove('on'); status.textContent='מייצא…';
+            const blob = new Blob(chunks, {type:'audio/webm'});
+            const base64 = await blobToDataURL(blob);
+            qa.audios = qa.audios || []; qa.audios.push(base64); scheduleSave(); status.textContent='נשמרו '+qa.audios.length+' הקלטות'; renderAudios();
+          };
+          mediaRecorder.start(); recBtn.disabled=true; stopBtn.disabled=false;
+        } catch(err) { alert('לא ניתן להקליט: '+err.message); }
+      };
+      stopBtn.onclick = ()=>{ if(mediaRecorder && mediaRecorder.state==='recording') mediaRecorder.stop(); recBtn.disabled=false; stopBtn.disabled=true; };
+
+      const imgInput=document.createElement('input'); imgInput.type='file'; imgInput.accept='image/*'; imgInput.multiple=true;
+      const imgLabel=document.createElement('label'); imgLabel.className='btn'; imgLabel.textContent='צרף תמונות'; imgLabel.appendChild(imgInput);
+      imgInput.onchange = async e=>{ for (const f of e.target.files) { const u=await fileToDataURL(f); qa.images=qa.images||[]; qa.images.push(u); } scheduleSave(); renderCounts(); };
+      attachments.appendChild(imgLabel);
+
+      const audInput=document.createElement('input'); audInput.type='file'; audInput.accept='audio/*'; audInput.multiple=true;
+      const audLabel=document.createElement('label'); audLabel.className='btn'; audLabel.textContent='צרף אודיו (קיים)'; audLabel.appendChild(audInput);
+      audInput.onchange = async e=>{ for (const f of e.target.files) { const u=await fileToDataURL(f); qa.audios=qa.audios||[]; qa.audios.push(u); } scheduleSave(); renderAudios(); renderCounts(); };
+      attachments.appendChild(audLabel);
+
+      const thumbs = document.createElement('div'); thumbs.className='tip'; attachments.appendChild(thumbs);
+      function renderCounts(){ const imgs=(qa.images||[]).length, auds=(qa.audios||[]).length; thumbs.textContent=`מצורפים: תמונות ${imgs} · אודיו ${auds}`; }
+      function renderAudios(){ $$('audio[data-ci="'+state.chapter+'"][data-qi="'+qi+'"]').forEach(el=>el.remove()); (qa.audios||[]).forEach((src, idx)=>{ const a=document.createElement('audio'); a.controls=true; a.src=src; a.dataset.ci=state.chapter; a.dataset.qi=qi; wrap.appendChild(a); }); }
+      renderCounts(); renderAudios();
+
+      wrap.appendChild(attachments);
+      questionsEl.appendChild(wrap);
+    });
+    updateProgress();
+  }
+
+  function renderEditBar() {
+    const ch = state.schema[state.chapter];
+    $('#editChapterTitle').value = ch.title;
+    const cont = $('#editQuestions');
+    cont.innerHTML='';
+    ch.questions.forEach((q, idx)=> addQuestionRow(q, idx));
+  }
+  function addQuestionRow(text, idx=null) {
+    const cont = $('#editQuestions');
+    const row = document.createElement('div'); row.className='qrow';
+    const input = document.createElement('input'); input.type='text'; input.value=text||''; row.appendChild(input);
+    const up = document.createElement('button'); up.textContent='למעלה'; row.appendChild(up);
+    const down = document.createElement('button'); down.textContent='למטה'; row.appendChild(down);
+    const del = document.createElement('button'); del.textContent='מחק'; row.appendChild(del);
+
+    up.onclick = () => { const prev = row.previousElementSibling; if (prev) cont.insertBefore(row, prev); };
+    down.onclick = () => { const next = row.nextElementSibling; if (next) cont.insertBefore(next, row); };
+    del.onclick = () => row.remove();
+
+    cont.appendChild(row);
+  }
+  function saveChapterEdits() {
+    const ch = state.schema[state.chapter];
+    ch.title = $('#editChapterTitle').value.trim() || ch.title;
+    const newQs = [];
+    $$('#editQuestions .qrow input').forEach(inp => { const t = inp.value.trim(); if(t) newQs.push(t); });
+    if (newQs.length===0) { alert('נדרשת לפחות שאלה אחת.'); return; }
+    ch.questions = newQs;
+    saveToLocal(true);
+    buildChaptersList();
+    render();
+  }
+
+  function getOrCreateQA(ci, qi) { if(!state.answers[ci]) state.answers[ci]={}; if(!state.answers[ci][qi]) state.answers[ci][qi]={ text:'', images:[], audios:[] }; return state.answers[ci][qi]; }
+  function countAnswered() { let total=0, ans=0; state.schema.forEach((ch,ci)=>ch.questions.forEach((_,qi)=>{ total++; const qa=state.answers?.[ci]?.[qi]; if(qa && qa.text && qa.text.trim()) ans++; })); return {total, ans}; }
+  function updateProgress() { const {total, ans}=countAnswered(); const pct= total? Math.round(ans/total*100):0; progressBar.style.width=pct+'%'; savedStatus.textContent=`תשובות מלאות: ${ans}/${total} (${pct}%)`; }
+  let saveTimer=null;
+  function scheduleSave(){ if(saveTimer) clearTimeout(saveTimer); saveTimer=setTimeout(()=>saveToLocal(false), 600); }
+  function serializeForLocal() {
+    const copy = JSON.parse(JSON.stringify(state || {}));
+    for (const chapter of Object.values(copy.answers || {})) {
+      for (const qa of Object.values(chapter || {})) {
+        if (qa.images && qa.images.length) {
+          qa.imagesCount = qa.images.length;
+          qa.images = [];
+        }
+        if (qa.audios && qa.audios.length) {
+          qa.audiosCount = qa.audios.length;
+          qa.audios = [];
+        }
+      }
+    }
+    return copy;
+  }
+  function saveToLocal(toast){
+    try{
+      const payload = serializeForLocal();
+      localStorage.setItem('family_interview_state_edit', JSON.stringify(payload));
+      if(toast) savedStatus.textContent='נשמר (דפדפן)';
+    }catch(e){
+      alert('שגיאת שמירה: '+e.message);
+    }
+  }
+  function loadFromLocal(){ try{ const raw=localStorage.getItem('family_interview_state_edit'); if(raw) state=JSON.parse(raw); }catch(e){} }
+
+  async function exportJSON(){
+    const exp = JSON.parse(JSON.stringify(state));
+    exp.meta = { title:'ראיון משפחתי — עריכה + Drive', schemaVersion:1 };
+    const blob = new Blob([JSON.stringify(exp, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url;
+    const stamp=new Date().toISOString().slice(0,19).replace(/[:T]/g,'-'); a.download='family_interview_full_'+stamp+'.json'; a.click(); URL.revokeObjectURL(url);
+  }
+
+  async function runServer(path, payload) {
+    const res = await fetch(`/api/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    if (!res.ok) {
+      const msg = await res.text();
+      throw new Error(msg || 'Request failed');
+    }
+    const data = await res.json();
+    if (!data.ok) {
+      throw new Error(data.error || 'Server error');
+    }
+    return data;
+  }
+
+  async function saveToDrive(){
+    const folderId = ($('#driveFolder').value||'').trim();
+    const share = !!$('#shareLink').checked;
+    const uploadAssets = !!$('#uploadAssets').checked;
+    $('#driveStatus').textContent='שומר ל-Drive…';
+
+    // Clone state to avoid mutating local copy unless save succeeds
+    const temp = JSON.parse(JSON.stringify({ schema: state.schema, answers: state.answers }));
+
+    if (uploadAssets) {
+      // Walk all answers and upload images/audios per chapter folder
+      for (const [ci, chapter] of Object.entries(temp.answers || {})) {
+        const chapterNum = Number(ci) + 1;
+        const sub = await runServer('get-or-create-child-folder', {
+          name: `chapter_${chapterNum}`,
+          parentId: folderId || null,
+          makeSharable: share
+        });
+        const subFolderId = sub.folderId;
+
+        for (const [qi, qa] of Object.entries(chapter || {})) {
+          const questionNum = Number(qi) + 1;
+          if (qa.images && qa.images.length) {
+            const files = [];
+            for (let i=0; i<qa.images.length; i++) {
+              const name = `q${questionNum}_img${i+1}.png`; // Drive will set the right extension by mimeType
+              const res = await runServer('save-attachment', {
+                filename: name,
+                dataUrl: qa.images[i],
+                folderId: subFolderId || null,
+                makeSharable: share
+              });
+              files.push({ fileId: res.fileId, fileUrl: res.fileUrl, mimeType: res.mimeType, name });
+            }
+            qa.images = files; // replace base64 with file refs
+          }
+          if (qa.audios && qa.audios.length) {
+            const files = [];
+            for (let i=0; i<qa.audios.length; i++) {
+              const name = `q${questionNum}_audio_${i+1}.webm`;
+              const res = await runServer('save-attachment', {
+                filename: name,
+                dataUrl: qa.audios[i],
+                folderId: subFolderId || null,
+                makeSharable: share
+              });
+              files.push({ fileId: res.fileId, fileUrl: res.fileUrl, mimeType: res.mimeType, name });
+            }
+            qa.audios = files; // replace base64 with file refs
+          }
+        }
+      }
+    }
+
+
+    const filename = 'family_interview_'+ new Date().toISOString().slice(0,19).replace(/[:T]/g,'-') + '.json';
+    try {
+      const resp = await runServer('save-json', {
+        filename,
+        content: JSON.stringify(temp, null, 2),
+        folderId: folderId || null,
+        makeSharable: share
+      });
+      if (resp && resp.ok) {
+        const link = `<a href="${resp.fileUrl}" target="_blank">לצפייה בקובץ ב-Drive</a>`;
+        $('#driveStatus').innerHTML = 'נשמר: ' + link;
+      } else {
+        $('#driveStatus').textContent = 'שגיאה בשמירה';
+      }
+    } catch (err) {
+      $('#driveStatus').textContent = 'שגיאת שרת: ' + err.message;
+    }
+  }
+
+  function fileToDataURL(file){
+    return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=rej; fr.readAsDataURL(file); });
+  }
+  function blobToDataURL(blob){
+    return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=rej; fr.readAsDataURL(blob); });
+  }
+
+  window.addEventListener('beforeunload', ()=>saveToLocal(false));
+  document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
